@@ -1,0 +1,79 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+RiskLevel = Literal["low", "moderate", "high", "extreme"]
+
+
+class RiskProperties(BaseModel):
+    risk_score: int = Field(ge=0, le=100)
+    risk_level: RiskLevel
+    day_offset: int = Field(ge=0, le=4)
+    is_demo: bool = True
+
+
+class RiskGeometry(BaseModel):
+    type: Literal["Polygon"] = "Polygon"
+    coordinates: list[list[list[float]]]
+
+
+class RiskFeature(BaseModel):
+    type: Literal["Feature"] = "Feature"
+    id: str
+    geometry: RiskGeometry
+    properties: RiskProperties
+
+
+class RiskMetadata(BaseModel):
+    data_status: Literal["demo"] = "demo"
+    score_type: str = "synthetic_demo_index"
+    generated_at: datetime
+    forecast_start: datetime
+    forecast_end: datetime
+    day_offset: int = Field(ge=0, le=4)
+    grid_resolution_degrees: int = 15
+    disclaimer: str
+
+
+class RiskFeatureCollection(BaseModel):
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    metadata: RiskMetadata
+    features: list[RiskFeature]
+
+
+class FireProperties(BaseModel):
+    observed_at: datetime
+    brightness_kelvin: float
+    confidence: str
+    fire_radiative_power_mw: float
+    satellite: str
+    daynight: str
+
+
+class FireGeometry(BaseModel):
+    type: Literal["Point"] = "Point"
+    coordinates: list[float]
+
+
+class FireFeature(BaseModel):
+    type: Literal["Feature"] = "Feature"
+    id: str
+    geometry: FireGeometry
+    properties: FireProperties
+
+
+class FireMetadata(BaseModel):
+    sources: list[str]
+    failed_sources: list[str]
+    retrieved_at: datetime
+    total_detections: int
+    returned_detections: int
+    disclaimer: str
+
+
+class FireFeatureCollection(BaseModel):
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    metadata: FireMetadata
+    features: list[FireFeature]

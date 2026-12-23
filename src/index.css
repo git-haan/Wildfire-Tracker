@@ -12,6 +12,136 @@ body {
   font-size: 24px;
 }
 
+.world-map {
+  height: 100vh;
+  width: 100%;
+  position: relative;
+}
+
+.world-map-canvas {
+  height: 100%;
+  width: 100%;
+  background: #000;
+}
+
+.map-layer-panel {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  width: min(330px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  color: #202124;
+}
+
+.map-layer-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.map-layer-buttons button {
+  flex: 1;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  background: #fff;
+  color: #202124;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 9px 8px;
+}
+
+.map-layer-buttons button.active {
+  border-color: #174ea6;
+  background: #e8f0fe;
+  color: #174ea6;
+  font-weight: 600;
+}
+
+.forecast-select-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+}
+
+.map-layer-panel select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  background: #fff;
+  color: #202124;
+  font: inherit;
+}
+
+.demo-warning,
+.forecast-period,
+.map-control-error,
+.map-layer-panel [role="status"] {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 10px 0 0;
+}
+
+.demo-warning {
+  color: #7a3e00;
+}
+
+.forecast-period {
+  color: #5f6368;
+}
+
+.map-control-error,
+.map-load-error {
+  color: #b3261e;
+}
+
+.retry-events-button {
+  display: block;
+  margin-top: 8px;
+  border: 1px solid #b3261e;
+  border-radius: 5px;
+  padding: 6px 9px;
+  background: #fff;
+  color: #b3261e;
+  cursor: pointer;
+}
+
+.risk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+.risk-legend span {
+  align-items: center;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+}
+
+.risk-legend i {
+  border-radius: 2px;
+  display: inline-block;
+  height: 12px;
+  width: 12px;
+}
+
+.map-load-error {
+  background: #fff;
+  border-radius: 6px;
+  left: 16px;
+  padding: 10px;
+  position: absolute;
+  top: 16px;
+  z-index: 2;
+}
+
 .button {
     position: absolute;
     bottom: 20px;

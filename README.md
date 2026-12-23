@@ -1,24 +1,32 @@
 # Wildfire Tracker
 
-<<<<<<< HEAD
-A React Application that visualizes recent wildfire events on a Google Map using NASA's EONET API and `@vis.gl/react-google-maps`.
+A React app for viewing NASA FIRMS near-real-time satellite fire detections and
+an experimental wildfire-risk layer on a MapLibre globe.
 
-![Map](wildfire.png)
-=======
-A small React app that visualizes recent wildfire events on a Google Map using NASA's EONET API and the `maps3d` library.
->>>>>>> 597a153 (fix: api)
+## Features
 
-**Quick overview**
-- Landing page (`/`) with an Open button that navigates to the app.
-- Interactive map page (`#/app`) that shows wildfire markers from the EONET feed.
-- Markers are displayed as fire icons; each marker is positioned using the most recent geometry from the event.
+- Current-fire layer backed by NASA FIRMS VIIRS near-real-time data.
+- Clustered fire detections at low zoom; individual detections appear
+  when zoomed in. Clicking a point shows its observation time, confidence, and
+  fire radiative power.
+- A spherical globe with a black space background, using the OpenFreeMap
+  Liberty vector style.
+- Risk forecast layer with selectable 24-hour windows. Risk values are
+  synthetic demo data, not PyTorch predictions or official warnings.
 
-**Features**
-- Live event fetch from EONET (https://eonet.gsfc.nasa.gov/api/v3/events)
-<<<<<<< HEAD
-- Google Maps rendering via `@vis.gl/react-google-maps`
-- Simple landing page and back navigation
-=======
-- Google Maps 3D rendering via the Maps JavaScript API `maps3d` library
-- Simple landing page and back navigation
->>>>>>> 597a153 (fix: api)
+Satellite detections indicate observed heat, not confirmed fire perimeters.
+
+## Run locally
+
+Start the backend using the instructions in [backend/README.md](./backend/README.md).
+Then, in a second terminal:
+
+```sh
+npm install
+npm start
+```
+
+The map uses OpenFreeMap's public Liberty style and requires no map API key.
+Map data is provided by OpenStreetMap contributors; map attribution is shown
+on the globe. Keep `NASA_FIRMS_API_KEY` in the root `.env.local` file without a
+`REACT_APP_` prefix so the NASA key stays on the backend.

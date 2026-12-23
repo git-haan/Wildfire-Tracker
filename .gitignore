@@ -7,9 +7,13 @@
 
 # testing
 /coverage
+/backend/.venv/
+__pycache__/
+.pytest_cache/
 
 # production
 /build
+/public/maplibre-gl-worker.mjs
 
 # misc
 .DS_Store
