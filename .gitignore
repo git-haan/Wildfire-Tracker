@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/frontend/node_modules
 /.pnp
 .pnp.js
 
@@ -15,7 +16,9 @@ __pycache__/
 
 # production
 /build
+/frontend/build
 /public/maplibre-gl-worker.mjs
+/frontend/public/maplibre-gl-worker.mjs
 
 # misc
 .DS_Store

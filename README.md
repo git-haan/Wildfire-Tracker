@@ -11,7 +11,7 @@ an experimental wildfire-risk layer on a MapLibre globe.
   fire radiative power.
 - A spherical globe with a black space background, using the OpenFreeMap
   Liberty vector style.
-- Fixed 1-degree global risk cells with a next-24-hour forecast window.
+- 1-degree global risk cells with a next-24-hour forecast window.
   Until a historical FIRMS archive is downloaded and the model is trained, the
   API continues to label risk values as synthetic demo data.
 
@@ -26,6 +26,7 @@ Start the backend using the instructions in [backend/README.md](./backend/README
 Then, in a second terminal:
 
 ```sh
+cd frontend
 npm install
 npm start
 ```
