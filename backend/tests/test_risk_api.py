@@ -30,13 +30,14 @@ class RiskApiTests(unittest.TestCase):
         )
 
     def test_forecast_window_and_demo_metadata_are_returned(self) -> None:
-        result = get_risk_forecast(
-            day_offset=4,
-            west=-20,
-            south=-10,
-            east=20,
-            north=10,
-        )
+        with patch("app.main.TRAINED_MODEL", None):
+            result = get_risk_forecast(
+                day_offset=4,
+                west=-20,
+                south=-10,
+                east=20,
+                north=10,
+            )
 
         self.assertEqual(result.metadata.day_offset, 4)
         self.assertEqual(

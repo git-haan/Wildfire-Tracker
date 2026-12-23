@@ -12,13 +12,6 @@ const riskApiUrl = (process.env.REACT_APP_RISK_API_URL || 'http://localhost:8000
 const DEFAULT_CENTER = { lat: 20, lng: 0 };
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const EMPTY_FEATURE_COLLECTION = { type: 'FeatureCollection', features: [] };
-const FORECAST_WINDOWS = [
-    { label: 'Next 24 hours', dayOffset: 0 },
-    { label: '24–48 hours', dayOffset: 1 },
-    { label: '48–72 hours', dayOffset: 2 },
-    { label: '72–96 hours', dayOffset: 3 },
-    { label: '96–120 hours', dayOffset: 4 },
-];
 const RISK_COLORS = {
     low: '#2f9e44',
     moderate: '#f0c419',
@@ -43,7 +36,6 @@ const World = ({ center = DEFAULT_CENTER }) => {
     const [viewports, setViewports] = useState(null);
     const [fireDetections, setFireDetections] = useState([]);
     const [fireRefreshCycle, setFireRefreshCycle] = useState(0);
-    const [dayOffset, setDayOffset] = useState(0);
     const [riskForecast, setRiskForecast] = useState(null);
     const [riskError, setRiskError] = useState('');
     const [riskLoading, setRiskLoading] = useState(false);
@@ -219,7 +211,6 @@ const World = ({ center = DEFAULT_CENTER }) => {
                     risk_score: score,
                     probability,
                     is_demo: isDemo,
-                    day_offset: forecastDay,
                 } = feature.properties;
                 const content = document.createElement('div');
                 const heading = document.createElement('strong');
@@ -228,7 +219,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
                 detail.textContent = isDemo
                     ? `Demo index: ${score}/100.`
                     : `${(probability * 100).toFixed(2)}% chance of a new detected ` +
-                        `fire for forecast day ${forecastDay + 1}.`;
+                        'fire in the next 24 hours.';
                 content.append(heading, detail);
                 new Popup()
                     .setLngLat(event.lngLat)
@@ -362,7 +353,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
             try {
                 const results = await Promise.all(viewports.map(async viewport => {
                     const params = new URLSearchParams({
-                        day_offset: String(dayOffset),
+                        day_offset: '0',
                         west: String(viewport.west),
                         south: String(viewport.south),
                         east: String(viewport.east),
@@ -400,7 +391,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
 
         fetchRisk();
         return () => controller.abort();
-    }, [activeLayer, dayOffset, viewports]);
+    }, [activeLayer, viewports]);
 
     useEffect(() => {
         if (!map) return;
@@ -453,20 +444,6 @@ const World = ({ center = DEFAULT_CENTER }) => {
 
                 {activeLayer === 'risk' && (
                     <>
-                        <label className="forecast-select-label" htmlFor="forecast-window">
-                            Forecast window
-                        </label>
-                        <select
-                            id="forecast-window"
-                            value={dayOffset}
-                            onChange={event => setDayOffset(Number(event.target.value))}
-                        >
-                            {FORECAST_WINDOWS.map(window => (
-                                <option key={window.dayOffset} value={window.dayOffset}>
-                                    {window.label}
-                                </option>
-                            ))}
-                        </select>
                         {riskForecast?.metadata && (
                             <>
                                 <p className="demo-warning">
