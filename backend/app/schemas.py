@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -9,6 +9,7 @@ RiskLevel = Literal["low", "moderate", "high", "extreme"]
 
 class RiskProperties(BaseModel):
     risk_score: int = Field(ge=0, le=100)
+    probability: float = Field(ge=0, le=1)
     risk_level: RiskLevel
     day_offset: int = Field(ge=0, le=4)
     is_demo: bool = True
@@ -27,13 +28,17 @@ class RiskFeature(BaseModel):
 
 
 class RiskMetadata(BaseModel):
-    data_status: Literal["demo"] = "demo"
+    data_status: Literal["demo", "trained_climatology"] = "demo"
     score_type: str = "synthetic_demo_index"
+    model_version: str
+    trained_through: date | None = None
+    validation_brier_score: float | None = None
     generated_at: datetime
     forecast_start: datetime
     forecast_end: datetime
     day_offset: int = Field(ge=0, le=4)
-    grid_resolution_degrees: int = 15
+    grid_resolution_degrees: int = 1
+    target_definition: str
     disclaimer: str
 
 

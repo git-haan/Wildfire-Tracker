@@ -1,16 +1,33 @@
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
+from unittest.mock import patch
 
 from app.main import _build_features, get_risk_forecast, parse_firms_csv
+from app.model import FireDetectionModel, TrainedFireModel
 
 
 class RiskApiTests(unittest.TestCase):
-    def test_global_grid_has_coarse_cells(self) -> None:
-        features = _build_features(-180, -90, 180, 90, day_offset=0)
+    def test_grid_cells_are_static_one_degree_polygons(self) -> None:
+        features = _build_features(-1, 0, 1, 1, day_offset=0)
 
-        self.assertEqual(len(features), 288)
-        self.assertEqual(features[0].geometry.coordinates[0][0], [-180, -90])
-        self.assertEqual(features[-1].geometry.coordinates[0][2], [180, 90])
+        self.assertEqual(len(features), 2)
+        self.assertEqual(features[0].id, "90:179")
+        self.assertEqual(
+            features[0].geometry.coordinates[0],
+            [[-1, 0], [0, 0], [0, 1], [-1, 1], [-1, 0]],
+        )
+        self.assertEqual(features[1].id, "90:180")
+
+    def test_zoomed_area_returns_full_cell_boundaries(self) -> None:
+        wide_view = _build_features(0.05, 0.1, 0.8, 0.8, day_offset=0)
+        zoomed_view = _build_features(0.1, 0.3, 0.9, 0.9, day_offset=0)
+
+        self.assertEqual(len(wide_view), 1)
+        self.assertEqual(wide_view[0].id, zoomed_view[0].id)
+        self.assertEqual(
+            wide_view[0].geometry.coordinates[0],
+            [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+        )
 
     def test_forecast_window_and_demo_metadata_are_returned(self) -> None:
         result = get_risk_forecast(
@@ -27,18 +44,53 @@ class RiskApiTests(unittest.TestCase):
             timedelta(days=1),
         )
         self.assertEqual(result.metadata.data_status, "demo")
+        self.assertEqual(result.metadata.grid_resolution_degrees, 1)
         self.assertTrue(all(feature.properties.is_demo for feature in result.features))
+        self.assertTrue(
+            all(
+                feature.properties.probability
+                == feature.properties.risk_score / 100
+                for feature in result.features
+            )
+        )
         self.assertTrue(
             all(feature.properties.day_offset == 4 for feature in result.features)
         )
 
-    def test_requested_area_clips_cells_to_bounds(self) -> None:
-        features = _build_features(-7, 2, -2, 13, day_offset=2)
+    def test_trained_model_metadata_and_probabilities_are_served(self) -> None:
+        artifact = TrainedFireModel(
+            model=FireDetectionModel(),
+            metadata={
+                "model_version": "firms-detection-climatology-v1",
+                "trained_through": "2024-12-31",
+                "validation_brier_score": 0.02,
+            },
+        )
+        with patch("app.main.TRAINED_MODEL", artifact):
+            result = get_risk_forecast(
+                day_offset=0,
+                west=0.1,
+                south=0.1,
+                east=0.9,
+                north=0.9,
+            )
+
+        self.assertEqual(result.metadata.data_status, "trained_climatology")
+        self.assertEqual(result.metadata.trained_through, date(2024, 12, 31))
+        self.assertEqual(result.metadata.validation_brier_score, 0.02)
+        self.assertEqual(len(result.features), 1)
+        self.assertFalse(result.features[0].properties.is_demo)
+        self.assertGreaterEqual(result.features[0].properties.probability, 0)
+        self.assertLessEqual(result.features[0].properties.probability, 1)
+
+    def test_requested_area_keeps_intersecting_cell_whole(self) -> None:
+        features = _build_features(-6.7, 2.2, -6.2, 2.8, day_offset=2)
 
         self.assertEqual(len(features), 1)
         ring = features[0].geometry.coordinates[0]
+        self.assertEqual(features[0].id, "92:173")
         self.assertEqual(ring[0], [-7, 2])
-        self.assertEqual(ring[2], [-2, 13])
+        self.assertEqual(ring[2], [-6, 3])
 
     def test_firms_csv_is_converted_to_geojson_with_utc_observation_time(self) -> None:
         csv_text = (

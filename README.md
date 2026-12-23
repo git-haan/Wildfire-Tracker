@@ -11,10 +11,14 @@ an experimental wildfire-risk layer on a MapLibre globe.
   fire radiative power.
 - A spherical globe with a black space background, using the OpenFreeMap
   Liberty vector style.
-- Risk forecast layer with selectable 24-hour windows. Risk values are
-  synthetic demo data, not PyTorch predictions or official warnings.
+- Fixed 1-degree global risk cells with selectable 24-hour forecast windows.
+  Until a historical FIRMS archive is downloaded and the model is trained, the
+  API continues to label risk values as synthetic demo data.
 
 Satellite detections indicate observed heat, not confirmed fire perimeters.
+The first trained PyTorch model estimates historical detection climatology from
+location and seasonality; it does not use weather forecasts and is not an
+official warning.
 
 ## Run locally
 
@@ -29,4 +33,6 @@ npm start
 The map uses OpenFreeMap's public Liberty style and requires no map API key.
 Map data is provided by OpenStreetMap contributors; map attribution is shown
 on the globe. Keep `NASA_FIRMS_API_KEY` in the root `.env.local` file without a
-`REACT_APP_` prefix so the NASA key stays on the backend.
+`REACT_APP_` prefix so the NASA key stays on the backend. See
+[backend/README.md](./backend/README.md) for the historical FIRMS download and
+PyTorch training instructions.

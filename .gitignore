@@ -8,6 +8,8 @@
 # testing
 /coverage
 /backend/.venv/
+/backend/models/*.pt
+/data/
 __pycache__/
 .pytest_cache/
 

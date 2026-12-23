@@ -2,8 +2,8 @@ import asyncio
 import csv
 import io
 import os
-from datetime import datetime, timedelta, timezone
-from math import floor
+from datetime import date, datetime, timedelta, timezone
+from math import ceil, floor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -12,7 +12,20 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.model import demo_risk_score, risk_level
+from app.model import (
+    DEMO_DISCLAIMER,
+    GRID_RESOLUTION_DEGREES,
+    LATITUDE_CELL_COUNT,
+    LONGITUDE_CELL_COUNT,
+    MODEL_DISCLAIMER,
+    MODEL_PATH,
+    TARGET_DEFINITION,
+    TrainedFireModel,
+    demo_risk_score,
+    load_trained_model,
+    predict_probabilities,
+    risk_level,
+)
 from app.schemas import (
     FireFeature,
     FireFeatureCollection,
@@ -28,7 +41,7 @@ from app.schemas import (
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env.local")
 
-GRID_RESOLUTION_DEGREES = 15
+TRAINED_MODEL = load_trained_model(MODEL_PATH)
 FIRMS_SOURCES = (
     "VIIRS_NOAA20_NRT",
     "VIIRS_NOAA21_NRT",
@@ -39,11 +52,6 @@ FIRMS_DISCLAIMER = (
     "Satellite thermal detections indicate observed heat, not a confirmed fire "
     "perimeter or a forecast. Detection times and coverage vary by satellite pass."
 )
-DISCLAIMER = (
-    "Synthetic demo values only. This is not a real forecast, official warning, "
-    "or basis for safety decisions."
-)
-
 app = FastAPI(title="Wildfire Risk API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
@@ -59,43 +67,80 @@ def _build_features(
     east: float,
     north: float,
     day_offset: int,
+    target_date: date | None = None,
+    model_artifact: TrainedFireModel | None = TRAINED_MODEL,
 ) -> list[RiskFeature]:
-    features = []
-    longitude = floor(west / GRID_RESOLUTION_DEGREES) * GRID_RESOLUTION_DEGREES
-
-    while longitude < east:
-        cell_west = max(longitude, west)
-        cell_east = min(longitude + GRID_RESOLUTION_DEGREES, east)
-        latitude = floor(south / GRID_RESOLUTION_DEGREES) * GRID_RESOLUTION_DEGREES
-
-        while latitude < north:
-            cell_south = max(latitude, south)
-            cell_north = min(latitude + GRID_RESOLUTION_DEGREES, north)
+    resolution = GRID_RESOLUTION_DEGREES
+    first_longitude_index = max(0, floor((west + 180) / resolution))
+    after_last_longitude_index = min(
+        LONGITUDE_CELL_COUNT,
+        ceil((east + 180) / resolution - 1e-10),
+    )
+    first_latitude_index = max(0, floor((south + 90) / resolution))
+    after_last_latitude_index = min(
+        LATITUDE_CELL_COUNT,
+        ceil((north + 90) / resolution - 1e-10),
+    )
+    cells = []
+    centers = []
+    for latitude_index in range(first_latitude_index, after_last_latitude_index):
+        cell_south = -90 + latitude_index * resolution
+        cell_north = cell_south + resolution
+        for longitude_index in range(
+            first_longitude_index,
+            after_last_longitude_index,
+        ):
+            cell_west = -180 + longitude_index * resolution
+            cell_east = cell_west + resolution
             center_latitude = (cell_south + cell_north) / 2
             center_longitude = (cell_west + cell_east) / 2
-            score = demo_risk_score(center_latitude, center_longitude, day_offset)
-            ring = [
-                [cell_west, cell_south],
-                [cell_east, cell_south],
-                [cell_east, cell_north],
-                [cell_west, cell_north],
-                [cell_west, cell_south],
-            ]
-            features.append(
-                RiskFeature(
-                    id=f"{longitude}:{latitude}",
-                    geometry=RiskGeometry(coordinates=[ring]),
-                    properties=RiskProperties(
-                        risk_score=score,
-                        risk_level=risk_level(score),
-                        day_offset=day_offset,
-                    ),
-                )
+            cells.append(
+                (latitude_index, longitude_index, cell_west, cell_south, cell_east, cell_north)
             )
-            latitude += GRID_RESOLUTION_DEGREES
+            centers.append((center_latitude, center_longitude))
 
-        longitude += GRID_RESOLUTION_DEGREES
+    if model_artifact is None:
+        probabilities = [
+            demo_risk_score(latitude, longitude, day_offset) / 100
+            for latitude, longitude in centers
+        ]
+    else:
+        valid_date = target_date or (
+            datetime.now(timezone.utc).date() + timedelta(days=day_offset)
+        )
+        probabilities = predict_probabilities(model_artifact, centers, valid_date)
 
+    features = []
+    for cell, probability in zip(cells, probabilities):
+        (
+            latitude_index,
+            longitude_index,
+            cell_west,
+            cell_south,
+            cell_east,
+            cell_north,
+        ) = cell
+        score = round(probability * 100)
+        ring = [
+            [cell_west, cell_south],
+            [cell_east, cell_south],
+            [cell_east, cell_north],
+            [cell_west, cell_north],
+            [cell_west, cell_south],
+        ]
+        features.append(
+            RiskFeature(
+                id=f"{latitude_index}:{longitude_index}",
+                geometry=RiskGeometry(coordinates=[ring]),
+                properties=RiskProperties(
+                    risk_score=score,
+                    probability=probability,
+                    risk_level=risk_level(probability),
+                    day_offset=day_offset,
+                    is_demo=model_artifact is None,
+                ),
+            )
+        )
     return features
 
 
@@ -261,14 +306,45 @@ def get_risk_forecast(
     generated_at = datetime.now(timezone.utc).replace(microsecond=0)
     forecast_start = generated_at + timedelta(days=day_offset)
     forecast_end = forecast_start + timedelta(days=1)
+    model_metadata = TRAINED_MODEL.metadata if TRAINED_MODEL else {}
     return RiskFeatureCollection(
         metadata=RiskMetadata(
+            data_status="trained_climatology" if TRAINED_MODEL else "demo",
+            score_type=(
+                "new_detection_climatology_probability"
+                if TRAINED_MODEL
+                else "synthetic_demo_index"
+            ),
+            model_version=(
+                str(model_metadata.get("model_version", "unknown"))
+                if TRAINED_MODEL
+                else "synthetic-demo-v1"
+            ),
+            trained_through=(
+                date.fromisoformat(str(model_metadata["trained_through"]))
+                if TRAINED_MODEL and "trained_through" in model_metadata
+                else None
+            ),
+            validation_brier_score=(
+                float(model_metadata["validation_brier_score"])
+                if TRAINED_MODEL and "validation_brier_score" in model_metadata
+                else None
+            ),
             generated_at=generated_at,
             forecast_start=forecast_start,
             forecast_end=forecast_end,
             day_offset=day_offset,
             grid_resolution_degrees=GRID_RESOLUTION_DEGREES,
-            disclaimer=DISCLAIMER,
+            target_definition=TARGET_DEFINITION,
+            disclaimer=MODEL_DISCLAIMER if TRAINED_MODEL else DEMO_DISCLAIMER,
         ),
-        features=_build_features(west, south, east, north, day_offset),
+        features=_build_features(
+            west,
+            south,
+            east,
+            north,
+            day_offset,
+            forecast_start.date(),
+            TRAINED_MODEL,
+        ),
     )

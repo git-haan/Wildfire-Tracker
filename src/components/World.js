@@ -214,13 +214,21 @@ const World = ({ center = DEFAULT_CENTER }) => {
             instance.on('click', 'risk-cells', event => {
                 const feature = event.features?.[0];
                 if (!feature) return;
-                const { risk_level: level, risk_score: score } = feature.properties;
+                const {
+                    risk_level: level,
+                    risk_score: score,
+                    probability,
+                    is_demo: isDemo,
+                    day_offset: forecastDay,
+                } = feature.properties;
                 const content = document.createElement('div');
                 const heading = document.createElement('strong');
                 heading.textContent = `${level[0].toUpperCase()}${level.slice(1)} risk`;
                 const detail = document.createElement('div');
-                detail.textContent =
-                    `Relative index: ${score}/100. Demo value, not a real forecast.`;
+                detail.textContent = isDemo
+                    ? `Demo index: ${score}/100.`
+                    : `${(probability * 100).toFixed(2)}% chance of a new detected ` +
+                        `fire for forecast day ${forecastDay + 1}.`;
                 content.append(heading, detail);
                 new Popup()
                     .setLngLat(event.lngLat)
@@ -246,7 +254,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
     }, [centerLat, centerLng]);
 
     useEffect(() => {
-        if (!map || activeLayer !== 'fires') return undefined;
+        if (!map) return undefined;
 
         const updateViewport = () => {
             const bounds = map.getBounds();
@@ -268,7 +276,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
         map.on('moveend', updateViewport);
         updateViewport();
         return () => map.off('moveend', updateViewport);
-    }, [activeLayer, map]);
+    }, [map]);
 
     useEffect(() => {
         if (activeLayer !== 'fires' || !viewports) return undefined;
@@ -343,7 +351,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
     }, [activeLayer, fireRefreshCycle, viewports]);
 
     useEffect(() => {
-        if (activeLayer !== 'risk') return undefined;
+        if (activeLayer !== 'risk' || !viewports) return undefined;
 
         const controller = new AbortController();
         const fetchRisk = async () => {
@@ -352,14 +360,31 @@ const World = ({ center = DEFAULT_CENTER }) => {
             setRiskForecast(null);
 
             try {
-                const response = await fetch(
-                    `${riskApiUrl}/api/v1/risk?day_offset=${dayOffset}`,
-                    { signal: controller.signal }
-                );
-                if (!response.ok) {
-                    throw new Error(`Risk API returned HTTP ${response.status}.`);
-                }
-                setRiskForecast(await response.json());
+                const results = await Promise.all(viewports.map(async viewport => {
+                    const params = new URLSearchParams({
+                        day_offset: String(dayOffset),
+                        west: String(viewport.west),
+                        south: String(viewport.south),
+                        east: String(viewport.east),
+                        north: String(viewport.north),
+                    });
+                    const response = await fetch(
+                        `${riskApiUrl}/api/v1/risk?${params}`,
+                        { signal: controller.signal }
+                    );
+                    if (!response.ok) {
+                        throw new Error(`Risk API returned HTTP ${response.status}.`);
+                    }
+                    return response.json();
+                }));
+                const featuresById = new Map();
+                results.forEach(result => {
+                    result.features.forEach(feature => featuresById.set(feature.id, feature));
+                });
+                setRiskForecast({
+                    ...results[0],
+                    features: [...featuresById.values()],
+                });
             } catch (error) {
                 if (error.name !== 'AbortError') {
                     setRiskError(
@@ -375,7 +400,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
 
         fetchRisk();
         return () => controller.abort();
-    }, [activeLayer, dayOffset]);
+    }, [activeLayer, dayOffset, viewports]);
 
     useEffect(() => {
         if (!map) return;
@@ -442,17 +467,19 @@ const World = ({ center = DEFAULT_CENTER }) => {
                                 </option>
                             ))}
                         </select>
-                        <p className="demo-warning">
-                            Demo values only — not a real forecast or warning.
-                        </p>
                         {riskForecast?.metadata && (
-                            <p className="forecast-period">
-                                Forecast: {formatForecastTime(riskForecast.metadata.forecast_start)}
-                                {' – '}
-                                {formatForecastTime(riskForecast.metadata.forecast_end)}
-                                <br />
-                                Grid updated: {formatForecastTime(riskForecast.metadata.generated_at)}
-                            </p>
+                            <>
+                                <p className="demo-warning">
+                                    {riskForecast.metadata.disclaimer}
+                                </p>
+                                <p className="forecast-period">
+                                    Forecast: {formatForecastTime(riskForecast.metadata.forecast_start)}
+                                    {' – '}
+                                    {formatForecastTime(riskForecast.metadata.forecast_end)}
+                                    <br />
+                                    Grid updated: {formatForecastTime(riskForecast.metadata.generated_at)}
+                                </p>
+                            </>
                         )}
                         {riskLoading && <p role="status">Loading risk grid…</p>}
                         {riskError && (
@@ -462,11 +489,18 @@ const World = ({ center = DEFAULT_CENTER }) => {
                                 Start it with the instructions in backend/README.md.
                             </p>
                         )}
-                        <div className="risk-legend" aria-label="Risk index legend">
+                        <div className="risk-legend" aria-label="Risk probability legend">
                             {Object.entries(RISK_COLORS).map(([level, color]) => (
                                 <span key={level}>
                                     <i style={{ backgroundColor: color }} />
-                                    {level[0].toUpperCase() + level.slice(1)}
+                                    {riskForecast?.metadata.data_status === 'trained_climatology'
+                                        ? ({
+                                            low: 'Low (<1%)',
+                                            moderate: '1–5%',
+                                            high: '5–20%',
+                                            extreme: '≥20%',
+                                        }[level])
+                                        : level[0].toUpperCase() + level.slice(1)}
                                 </span>
                             ))}
                         </div>
