@@ -48,7 +48,8 @@ FIRMS_SOURCES = (
     "VIIRS_NOAA21_NRT",
     "VIIRS_SNPP_NRT",
 )
-FIRMS_DAY_RANGE = 1
+FIRMS_DAY_RANGE = 2
+FIRMS_LOOKBACK = timedelta(hours=24)
 FIRMS_DISCLAIMER = (
     "Satellite thermal detections indicate observed heat, not a confirmed fire "
     "perimeter or a forecast. Detection times and coverage vary by satellite pass."
@@ -204,6 +205,18 @@ def parse_firms_csv(csv_text: str) -> tuple[list[FireFeature], int, int]:
     return features, csv_rows, skipped_rows
 
 
+def filter_fires_to_window(
+    features: list[FireFeature],
+    window_start: datetime,
+    window_end: datetime,
+) -> list[FireFeature]:
+    return [
+        feature
+        for feature in features
+        if window_start <= feature.properties.observed_at <= window_end
+    ]
+
+
 @app.get("/api/v1/fires", response_model=FireFeatureCollection)
 async def get_fire_detections(
     west: float = Query(ge=-180, le=180),
@@ -226,6 +239,8 @@ async def get_fire_detections(
 
     encoded_key = quote(map_key, safe="")
     area = f"{west},{south},{east},{north}"
+    window_end = datetime.now(timezone.utc)
+    window_start = window_end - FIRMS_LOOKBACK
     async with httpx.AsyncClient(timeout=20) as client:
         async def fetch_source(
             source: str,
@@ -249,7 +264,12 @@ async def get_fire_detections(
             if response.status_code != 200:
                 return source, None, response.status_code, None
             try:
-                features, csv_rows, skipped_rows = parse_firms_csv(response.text)
+                parsed_features, csv_rows, skipped_rows = parse_firms_csv(response.text)
+                features = filter_fires_to_window(
+                    parsed_features,
+                    window_start,
+                    window_end,
+                )
                 return (
                     source,
                     features,
@@ -257,8 +277,9 @@ async def get_fire_detections(
                     FireSourceDiagnostics(
                         source=source,
                         csv_rows=csv_rows,
-                        parsed_rows=len(features),
+                        parsed_rows=len(parsed_features),
                         skipped_rows=skipped_rows,
+                        in_window_rows=len(features),
                     ),
                 )
             except ValueError:
@@ -308,7 +329,7 @@ async def get_fire_detections(
             sources=[result[0] for result in successful_results],
             failed_sources=failed_sources,
             source_diagnostics=source_diagnostics,
-            retrieved_at=datetime.now(timezone.utc).replace(microsecond=0),
+            retrieved_at=window_end.replace(microsecond=0),
             total_detections=total_detections,
             returned_detections=total_detections,
             disclaimer=FIRMS_DISCLAIMER,

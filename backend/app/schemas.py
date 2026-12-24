@@ -62,6 +62,7 @@ class FireSourceDiagnostics(BaseModel):
     csv_rows: int
     parsed_rows: int
     skipped_rows: int
+    in_window_rows: int
 
 
 class FireGeometry(BaseModel):

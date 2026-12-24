@@ -1,12 +1,8 @@
 # Local risk API and PyTorch pilot
 
 The API proxies live NASA FIRMS satellite detections and serves a fixed
-1-degree global risk grid. The repository includes a trained checkpoint
-through 2025-09-29; if the checkpoint is unavailable, the risk endpoint
-returns clearly labeled synthetic demo data. The PyTorch-trained model
-estimates the probability of a new detected active fire from location and
-seasonality. It does not use weather forecasts, is not an operational
-fire-danger rating, and must not be used for safety decisions.
+1-degree global risk grid. The PyTorch-trained model estimates the probability 
+of a new detected active fire from location and seasonality.
 
 ## Download training data
 
