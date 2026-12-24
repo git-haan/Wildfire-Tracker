@@ -32,6 +32,7 @@ from app.schemas import (
     FireGeometry,
     FireMetadata,
     FireProperties,
+    FireSourceDiagnostics,
     RiskFeature,
     RiskFeatureCollection,
     RiskGeometry,
@@ -149,7 +150,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def parse_firms_csv(csv_text: str) -> list[FireFeature]:
+def parse_firms_csv(csv_text: str) -> tuple[list[FireFeature], int, int]:
     reader = csv.DictReader(io.StringIO(csv_text))
     required_columns = {
         "latitude",
@@ -166,19 +167,24 @@ def parse_firms_csv(csv_text: str) -> list[FireFeature]:
         raise ValueError("NASA FIRMS returned an unexpected CSV format.")
 
     features = []
+    csv_rows = 0
+    skipped_rows = 0
     for row in reader:
+        csv_rows += 1
         try:
             latitude = float(row["latitude"])
             longitude = float(row["longitude"])
+            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                skipped_rows += 1
+                continue
             brightness = float(row["bright_ti4"])
             frp = float(row["frp"])
-            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-                continue
             observed_at = datetime.strptime(
                 f"{row['acq_date']} {str(row['acq_time']).zfill(4)}",
                 "%Y-%m-%d %H%M",
             ).replace(tzinfo=timezone.utc)
         except (TypeError, ValueError):
+            skipped_rows += 1
             continue
 
         features.append(
@@ -195,7 +201,7 @@ def parse_firms_csv(csv_text: str) -> list[FireFeature]:
                 ),
             )
         )
-    return features
+    return features, csv_rows, skipped_rows
 
 
 @app.get("/api/v1/fires", response_model=FireFeatureCollection)
@@ -223,7 +229,12 @@ async def get_fire_detections(
     async with httpx.AsyncClient(timeout=20) as client:
         async def fetch_source(
             source: str,
-        ) -> tuple[str, list[FireFeature] | None, int | None]:
+        ) -> tuple[
+            str,
+            list[FireFeature] | None,
+            int | None,
+            FireSourceDiagnostics | None,
+        ]:
             url = (
                 "https://firms.modaps.eosdis.nasa.gov/api/area/csv/"
                 f"{encoded_key}/{source}/{area}/{FIRMS_DAY_RANGE}"
@@ -231,16 +242,27 @@ async def get_fire_detections(
             try:
                 response = await client.get(url)
             except httpx.TimeoutException:
-                return source, None, 504
+                return source, None, 504, None
             except httpx.RequestError:
-                return source, None, 502
+                return source, None, 502, None
 
             if response.status_code != 200:
-                return source, None, response.status_code
+                return source, None, response.status_code, None
             try:
-                return source, parse_firms_csv(response.text), None
+                features, csv_rows, skipped_rows = parse_firms_csv(response.text)
+                return (
+                    source,
+                    features,
+                    None,
+                    FireSourceDiagnostics(
+                        source=source,
+                        csv_rows=csv_rows,
+                        parsed_rows=len(features),
+                        skipped_rows=skipped_rows,
+                    ),
+                )
             except ValueError:
-                return source, None, 502
+                return source, None, 502, None
 
         source_results = await asyncio.gather(
             *(fetch_source(source) for source in FIRMS_SOURCES)
@@ -271,15 +293,21 @@ async def get_fire_detections(
 
     features_by_id = {
         feature.id: feature
-        for _, source_features, _ in successful_results
+        for _, source_features, _, _ in successful_results
         for feature in source_features or []
     }
     features = list(features_by_id.values())
     total_detections = len(features)
+    source_diagnostics = [
+        diagnostics
+        for _, _, _, diagnostics in successful_results
+        if diagnostics is not None
+    ]
     return FireFeatureCollection(
         metadata=FireMetadata(
             sources=[result[0] for result in successful_results],
             failed_sources=failed_sources,
+            source_diagnostics=source_diagnostics,
             retrieved_at=datetime.now(timezone.utc).replace(microsecond=0),
             total_detections=total_detections,
             returned_detections=total_detections,

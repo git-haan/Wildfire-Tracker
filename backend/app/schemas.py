@@ -57,6 +57,13 @@ class FireProperties(BaseModel):
     daynight: str
 
 
+class FireSourceDiagnostics(BaseModel):
+    source: str
+    csv_rows: int
+    parsed_rows: int
+    skipped_rows: int
+
+
 class FireGeometry(BaseModel):
     type: Literal["Point"] = "Point"
     coordinates: list[float]
@@ -72,6 +79,7 @@ class FireFeature(BaseModel):
 class FireMetadata(BaseModel):
     sources: list[str]
     failed_sources: list[str]
+    source_diagnostics: list[FireSourceDiagnostics]
     retrieved_at: datetime
     total_detections: int
     returned_detections: int
