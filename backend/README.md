@@ -1,11 +1,12 @@
 # Local risk API and PyTorch pilot
 
 The API proxies live NASA FIRMS satellite detections and serves a fixed
-1-degree global risk grid. Before a model checkpoint is trained, the risk
-endpoint returns clearly labeled synthetic demo data. The first trained
-PyTorch model estimates the probability of a new detected active fire from
-location and seasonality. It does not use weather forecasts, is not an
-operational fire-danger rating, and must not be used for safety decisions.
+1-degree global risk grid. The repository includes a trained checkpoint
+through 2025-09-29; if the checkpoint is unavailable, the risk endpoint
+returns clearly labeled synthetic demo data. The PyTorch-trained model
+estimates the probability of a new detected active fire from location and
+seasonality. It does not use weather forecasts, is not an operational
+fire-danger rating, and must not be used for safety decisions.
 
 ## Download training data
 
@@ -35,7 +36,7 @@ train:
 
 ```sh
 python3 -m venv backend/.venv
-backend/.venv/bin/python -m pip install -r backend/requirements.txt
+backend/.venv/bin/python -m pip install -r backend/requirements-training.txt
 PYTHONPATH=backend backend/.venv/bin/python -m app.train_model \
   --input data/raw/firms
 ```
@@ -48,10 +49,29 @@ time-based Brier-score check against a constant-rate baseline. Model inputs
 are fixed cell location and day of year only. This is a seasonal historical
 baseline, not a weather-driven short-term forecast.
 
-The checkpoint is saved at
-`backend/models/firms_detection_probability.pt` (ignored by Git). Restart the
-API after training so it loads the checkpoint. Without a checkpoint, the API
-continues to return demo scores and labels them as demo.
+Training saves the portable checkpoint at
+`backend/models/firms_detection_probability.json`. It contains only the small
+trained weights and metadata, not the source CSVs or PyTorch package. Commit
+this JSON artifact so deployments can load the trained model.
+
+The API runtime installs only `backend/requirements.txt`; PyTorch is kept in
+`backend/requirements-training.txt` for local training. The API uses NumPy for
+inference so its Vercel function stays within the standard Python bundle size
+limit.
+
+## Deploy frontend and API together on Vercel
+
+The repository-root `vercel.json` defines two Vercel Services: the React app
+from `frontend/` and the FastAPI app from `backend/`. It routes `/api/*` to
+FastAPI and other paths to the frontend. In Vercel, set the project's Root
+Directory to the repository root and remove project-level build/output command
+overrides so the service configuration is used.
+
+Add `NASA_FIRMS_API_KEY` as a Vercel environment variable for the deployment
+environments you use. Do not add the key to a `REACT_APP_` variable. The
+frontend calls `/api/...` on the same origin; the Create React App `proxy`
+setting forwards those requests to `localhost:8000` during local development.
+Redeploy after changing the Vercel project settings or environment variables.
 
 ## Run the API
 

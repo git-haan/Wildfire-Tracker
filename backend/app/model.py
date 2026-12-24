@@ -1,20 +1,21 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from math import cos, pi, radians, sin
 from pathlib import Path
 from typing import Literal, Sequence
 
-import torch
-from torch import nn
+import numpy as np
+from numpy.typing import NDArray
 
 GRID_RESOLUTION_DEGREES = 1
 LATITUDE_CELL_COUNT = 180 // GRID_RESOLUTION_DEGREES
 LONGITUDE_CELL_COUNT = 360 // GRID_RESOLUTION_DEGREES
 FEATURE_COUNT = 5
-MODEL_VERSION = "firms-detection-climatology-v1"
-MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "firms_detection_probability.pt"
+MODEL_VERSION = "firms-detection-climatology-v2"
+MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "firms_detection_probability.json"
 TARGET_DEFINITION = (
     "Probability of at least one nominal- or high-confidence VIIRS detection "
     "in a fixed 1-degree cell after more than 7 days without a detection "
@@ -31,24 +32,18 @@ DEMO_DISCLAIMER = (
 )
 
 
-class FireDetectionModel(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.network = nn.Sequential(
-            nn.Linear(FEATURE_COUNT, 32),
-            nn.ReLU(),
-            nn.Linear(32, 16),
-            nn.ReLU(),
-            nn.Linear(16, 1),
-        )
-
-    def forward(self, features: torch.Tensor) -> torch.Tensor:
-        return self.network(features).squeeze(-1)
-
-
 @dataclass(frozen=True)
 class TrainedFireModel:
-    model: FireDetectionModel
+    weights: tuple[
+        NDArray[np.float32],
+        NDArray[np.float32],
+        NDArray[np.float32],
+    ]
+    biases: tuple[
+        NDArray[np.float32],
+        NDArray[np.float32],
+        NDArray[np.float32],
+    ]
     metadata: dict[str, int | float | str]
 
 
@@ -76,14 +71,72 @@ def load_trained_model(path: Path = MODEL_PATH) -> TrainedFireModel | None:
     if not path.exists():
         return None
 
-    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    checkpoint = json.loads(path.read_text(encoding="utf-8"))
     if checkpoint.get("model_version") != MODEL_VERSION:
         raise ValueError(f"Unsupported risk model checkpoint: {path}")
 
-    model = FireDetectionModel()
-    model.load_state_dict(checkpoint["state_dict"])
-    model.eval()
-    return TrainedFireModel(model=model, metadata=checkpoint["metadata"])
+    raw_weights = checkpoint.get("weights")
+    raw_biases = checkpoint.get("biases")
+    metadata = checkpoint.get("metadata")
+    expected_weight_shapes = ((32, FEATURE_COUNT), (16, 32), (1, 16))
+    expected_bias_shapes = ((32,), (16,), (1,))
+    if (
+        not isinstance(raw_weights, list)
+        or not isinstance(raw_biases, list)
+        or not isinstance(metadata, dict)
+        or len(raw_weights) != len(expected_weight_shapes)
+        or len(raw_biases) != len(expected_bias_shapes)
+    ):
+        raise ValueError(f"Invalid risk model checkpoint: {path}")
+
+    weights = tuple(
+        np.asarray(values, dtype=np.float32) for values in raw_weights
+    )
+    biases = tuple(
+        np.asarray(values, dtype=np.float32) for values in raw_biases
+    )
+    if any(
+        value.shape != shape or not np.isfinite(value).all()
+        for value, shape in zip(weights, expected_weight_shapes)
+    ) or any(
+        value.shape != shape or not np.isfinite(value).all()
+        for value, shape in zip(biases, expected_bias_shapes)
+    ):
+        raise ValueError(f"Invalid risk model checkpoint: {path}")
+
+    if not all(
+        isinstance(value, (int, float, str))
+        for value in metadata.values()
+    ):
+        raise ValueError(f"Invalid risk model metadata: {path}")
+
+    return TrainedFireModel(
+        weights=(weights[0], weights[1], weights[2]),
+        biases=(biases[0], biases[1], biases[2]),
+        metadata=metadata,
+    )
+
+
+def save_model_artifact(
+    path: Path,
+    weights: Sequence[Sequence[Sequence[float]]],
+    biases: Sequence[Sequence[float]],
+    metadata: dict[str, int | float | str],
+) -> None:
+    if len(weights) != 3 or len(biases) != 3:
+        raise ValueError("The risk model must contain exactly three dense layers.")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint = {
+        "model_version": MODEL_VERSION,
+        "weights": weights,
+        "biases": biases,
+        "metadata": metadata,
+    }
+    path.write_text(
+        json.dumps(checkpoint, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
 
 def predict_probabilities(
@@ -93,18 +146,28 @@ def predict_probabilities(
     batch_size: int = 8192,
 ) -> list[float]:
     probabilities: list[float] = []
-    with torch.inference_mode():
-        for start in range(0, len(centers), batch_size):
-            batch_centers = centers[start : start + batch_size]
-            features = torch.tensor(
-                [
-                    feature_vector(latitude, longitude, valid_date)
-                    for latitude, longitude in batch_centers
-                ],
-                dtype=torch.float32,
-            )
-            batch_probabilities = torch.sigmoid(artifact.model(features))
-            probabilities.extend(float(value) for value in batch_probabilities)
+    for start in range(0, len(centers), batch_size):
+        batch_centers = centers[start : start + batch_size]
+        features = np.asarray(
+            [
+                feature_vector(latitude, longitude, valid_date)
+                for latitude, longitude in batch_centers
+            ],
+            dtype=np.float32,
+        )
+        hidden = np.maximum(
+            features @ artifact.weights[0].T + artifact.biases[0],
+            0,
+        )
+        hidden = np.maximum(
+            hidden @ artifact.weights[1].T + artifact.biases[1],
+            0,
+        )
+        logits = hidden @ artifact.weights[2].T + artifact.biases[2]
+        logits = np.clip(logits.reshape(-1), -80, 80)
+        probabilities.extend(
+            (1 / (1 + np.exp(-logits))).astype(float).tolist()
+        )
     return probabilities
 
 

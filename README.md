@@ -12,8 +12,8 @@ an experimental wildfire-risk layer on a MapLibre globe.
 - A spherical globe with a black space background, using the OpenFreeMap
   Liberty vector style.
 - 1-degree global risk cells with a next-24-hour forecast window.
-  Until a historical FIRMS archive is downloaded and the model is trained, the
-  API continues to label risk values as synthetic demo data.
+  The API uses the included historical model when available and labels
+  fallback values as synthetic demo data.
 
 Satellite detections indicate observed heat, not confirmed fire perimeters.
 The first trained PyTorch model estimates historical detection climatology from
@@ -30,6 +30,10 @@ cd frontend
 npm install
 npm start
 ```
+
+Vercel deployment configuration is in the repository-root `vercel.json`; see
+[backend/README.md](./backend/README.md) for the API environment variable and
+Root Directory settings.
 
 The map uses OpenFreeMap's public Liberty style and requires no map API key.
 Map data is provided by OpenStreetMap contributors; map attribution is shown

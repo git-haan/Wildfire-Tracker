@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Iterable
 
 import torch
+from torch import nn
 from torch.nn import functional as F
 
 from app.model import (
@@ -21,15 +22,30 @@ from app.model import (
     MODEL_PATH,
     MODEL_VERSION,
     TARGET_DEFINITION,
-    FireDetectionModel,
     cell_center,
     feature_vector,
+    save_model_artifact,
 )
 
 QUIET_PERIOD_DAYS = 7
 NEGATIVES_PER_POSITIVE = 5
 MIN_NEGATIVES_PER_DAY = 256
 MAX_NEGATIVES_PER_DAY = 8192
+
+
+class FireDetectionModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.Linear(FEATURE_COUNT, 32),
+            nn.ReLU(),
+            nn.Linear(32, 16),
+            nn.ReLU(),
+            nn.Linear(16, 1),
+        )
+
+    def forward(self, features: torch.Tensor) -> torch.Tensor:
+        return self.network(features).squeeze(-1)
 
 
 @dataclass
@@ -336,14 +352,20 @@ def train_model(
         "validation_positive_events": validation_samples.positive_events,
         "target_definition": TARGET_DEFINITION,
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model_version": MODEL_VERSION,
-            "state_dict": model.state_dict(),
-            "metadata": metadata,
-        },
+    state_dict = model.state_dict()
+    save_model_artifact(
         output_path,
+        weights=[
+            state_dict["network.0.weight"].tolist(),
+            state_dict["network.2.weight"].tolist(),
+            state_dict["network.4.weight"].tolist(),
+        ],
+        biases=[
+            state_dict["network.0.bias"].tolist(),
+            state_dict["network.2.bias"].tolist(),
+            state_dict["network.4.bias"].tolist(),
+        ],
+        metadata=metadata,
     )
     return metadata
 

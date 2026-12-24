@@ -7,8 +7,6 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 
-const riskApiUrl = (process.env.REACT_APP_RISK_API_URL || 'http://localhost:8000')
-    .replace(/\/$/, '');
 const DEFAULT_CENTER = { lat: 20, lng: 0 };
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const EMPTY_FEATURE_COLLECTION = { type: 'FeatureCollection', features: [] };
@@ -295,7 +293,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
                         north: String(viewport.north),
                     });
                     const response = await fetch(
-                        `${riskApiUrl}/api/v1/fires?${params}`,
+                        `/api/v1/fires?${params}`,
                         { signal: controller.signal }
                     );
                     if (!response.ok) {
@@ -360,7 +358,7 @@ const World = ({ center = DEFAULT_CENTER }) => {
                         north: String(viewport.north),
                     });
                     const response = await fetch(
-                        `${riskApiUrl}/api/v1/risk?${params}`,
+                        `/api/v1/risk?${params}`,
                         { signal: controller.signal }
                     );
                     if (!response.ok) {
